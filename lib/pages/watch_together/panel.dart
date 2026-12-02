@@ -1,3 +1,5 @@
+import 'dart:math' show max;
+
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/models/common/image_type.dart';
 import 'package:PiliPlus/services/watch_together/models.dart';
@@ -61,15 +63,15 @@ class _WatchTogetherPanelState extends State<WatchTogetherPanel> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.all(12),
-      child: Material(
-        clipBehavior: Clip.antiAlias,
-        color: theme.colorScheme.surface,
-        borderRadius: const BorderRadius.all(Radius.circular(16)),
-        child: Obx(
-          () => _service.inRoom ? _buildRoom(theme) : _buildJoin(theme),
-        ),
+    // 面板紧贴屏幕底部，内容自行避开键盘和底部手势条
+    final bottom = max(
+      MediaQuery.viewInsetsOf(context).bottom,
+      MediaQuery.viewPaddingOf(context).bottom,
+    );
+    return SingleChildScrollView(
+      padding: EdgeInsets.only(bottom: bottom + 16),
+      child: Obx(
+        () => _service.inRoom ? _buildRoom(theme) : _buildJoin(theme),
       ),
     );
   }
@@ -80,70 +82,74 @@ class _WatchTogetherPanelState extends State<WatchTogetherPanel> {
     final hintStyle = theme.textTheme.bodySmall?.copyWith(
       color: theme.colorScheme.outline,
     );
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        Text('一起看', style: theme.textTheme.titleMedium),
-        const SizedBox(height: 4),
-        Text(
-          server.isEmpty ? '未配置服务器，请先在「我的 → 一起看」中设置' : '服务器：$server',
-          style: hintStyle,
-        ),
-        const SizedBox(height: 16),
-        TextField(
-          controller: _roomCtr,
-          maxLength: 6,
-          enabled: !joining,
-          inputFormatters: [
-            FilteringTextInputFormatter.allow(RegExp(r'[A-Za-z0-9]')),
-          ],
-          decoration: const InputDecoration(
-            labelText: '房间号',
-            hintText: '1-6 位英文或数字，区分大小写',
-            border: OutlineInputBorder(),
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text('一起看', style: theme.textTheme.titleMedium),
+          const SizedBox(height: 4),
+          Text(
+            server.isEmpty ? '未配置服务器，请先在「我的 → 一起看」中设置' : '服务器：$server',
+            style: hintStyle,
           ),
-        ),
-        const SizedBox(height: 8),
-        TextField(
-          controller: _passwordCtr,
-          maxLength: 32,
-          enabled: !joining,
-          decoration: const InputDecoration(
-            labelText: '密码（可选）',
-            hintText: '新建房间时设定，加入时需与房主一致',
-            border: OutlineInputBorder(),
+          const SizedBox(height: 16),
+          TextField(
+            controller: _roomCtr,
+            maxLength: 6,
+            enabled: !joining,
+            inputFormatters: [
+              FilteringTextInputFormatter.allow(RegExp(r'[A-Za-z0-9]')),
+            ],
+            decoration: const InputDecoration(
+              labelText: '房间号',
+              hintText: '1-6 位英文或数字，区分大小写',
+              border: OutlineInputBorder(),
+            ),
           ),
-          onSubmitted: (_) => _join(),
-        ),
-        Text(
-          '房间不存在时会自动创建并成为房主；房间已有房主时以成员身份加入',
-          style: hintStyle,
-        ),
-        const SizedBox(height: 16),
-        Row(
-          spacing: 12,
-          children: [
-            Expanded(
-              child: OutlinedButton.icon(
-                onPressed: joining ? null : _service.joinFromClipboard,
-                icon: const Icon(Icons.content_paste, size: 18),
-                label: const Text('粘贴邀请链接'),
-              ),
+          const SizedBox(height: 8),
+          TextField(
+            controller: _passwordCtr,
+            maxLength: 32,
+            enabled: !joining,
+            decoration: const InputDecoration(
+              labelText: '密码（可选）',
+              hintText: '新建房间时设定，加入时需与房主一致',
+              border: OutlineInputBorder(),
             ),
-            Expanded(
-              child: FilledButton(
-                onPressed: joining ? null : _join,
-                child: joining
-                    ? const SizedBox.square(
-                        dimension: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Text('加入房间'),
+            onSubmitted: (_) => _join(),
+          ),
+          Text(
+            '房间不存在时会自动创建并成为房主；房间已有房主时以成员身份加入',
+            style: hintStyle,
+          ),
+          const SizedBox(height: 16),
+          Row(
+            spacing: 12,
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: joining ? null : _service.joinFromClipboard,
+                  icon: const Icon(Icons.content_paste, size: 18),
+                  label: const Text('粘贴邀请链接'),
+                ),
               ),
-            ),
-          ],
-        ),
-      ],
+              Expanded(
+                child: FilledButton(
+                  onPressed: joining ? null : _join,
+                  child: joining
+                      ? const SizedBox.square(
+                          dimension: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Text('加入房间'),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 
@@ -161,8 +167,9 @@ class _WatchTogetherPanelState extends State<WatchTogetherPanel> {
       _ => null,
     };
 
-    return ListView(
-      padding: const EdgeInsets.symmetric(vertical: 16),
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -300,7 +307,7 @@ class _WatchTogetherPanelState extends State<WatchTogetherPanel> {
           onPressed: state == null
               ? null
               : () {
-                  Get.back();
+                  Navigator.pop(context);
                   _service.syncToHost();
                 },
           icon: const Icon(Icons.sync, size: 18),

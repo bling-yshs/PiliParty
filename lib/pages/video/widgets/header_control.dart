@@ -442,6 +442,23 @@ class HeaderControlState extends State<HeaderControl>
     }
   }
 
+  /// 一起看面板：MD3 Modal Bottom Sheet，横向铺满、紧贴底部、仅顶部圆角
+  void showWatchTogetherSheet() {
+    // 深色播放页的 Theme 包在视频页外层，showModalBottomSheet 会从 context 捕获，
+    // 背景色与拖拽条使用 MD3 默认值
+    showModalBottomSheet(
+      context: context,
+      useSafeArea: true,
+      isScrollControlled: true,
+      showDragHandle: true,
+      constraints: const BoxConstraints(maxWidth: double.infinity),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      ),
+      builder: (_) => const WatchTogetherPanel(),
+    );
+  }
+
   /// 设置面板
   void showSettingSheet() {
     showBottomSheet(
@@ -1953,9 +1970,7 @@ class HeaderControlState extends State<HeaderControl>
                         () => IconButton(
                           tooltip: '一起看',
                           style: btnStyle,
-                          onPressed: () => showBottomSheet(
-                            (context, setState) => const WatchTogetherPanel(),
-                          ),
+                          onPressed: showWatchTogetherSheet,
                           icon: Icon(
                             WatchTogetherService.to.inRoom
                                 ? Icons.groups
