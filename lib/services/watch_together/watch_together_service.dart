@@ -9,6 +9,7 @@ import 'package:PiliPlus/models_new/video/video_detail/data.dart';
 import 'package:PiliPlus/plugin/pl_player/controller.dart';
 import 'package:PiliPlus/plugin/pl_player/models/data_status.dart';
 import 'package:PiliPlus/services/watch_together/models.dart';
+import 'package:PiliPlus/utils/duration_utils.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
@@ -33,6 +34,7 @@ class WatchTogetherService extends GetxService with WidgetsBindingObserver {
   static WatchTogetherService get to => Get.find<WatchTogetherService>();
 
   static const _inviteTag = 'watch_together_invite';
+  static const _requestTag = 'watch_together_request';
   static const _hostReportTicks = 2;
   static const _pingTicks = 15;
   static const _playingThreshold = 1000;
@@ -50,6 +52,9 @@ class WatchTogetherService extends GetxService with WidgetsBindingObserver {
 
   /// 房主自己是否正在视频中（决定「发起同步」是否可用）
   final hostInVideo = false.obs;
+
+  /// 成员正在看与房主不同的视频且房间有房主（决定「请求房主观看」是否可用）
+  final canRequest = false.obs;
 
   bool get inRoom => roomId.value != null;
   bool get isHost => role.value == WtRole.host;
@@ -213,6 +218,7 @@ class WatchTogetherService extends GetxService with WidgetsBindingObserver {
     hostAway.value = false;
     hostState.value = null;
     hostInVideo.value = false;
+    canRequest.value = false;
     selfId.value = '';
     connState.value = WtConnState.idle;
     _reportedStatus = null;
@@ -221,6 +227,7 @@ class WatchTogetherService extends GetxService with WidgetsBindingObserver {
     _bestRtt = 1 << 30;
     if (_detailCache.length > 50) _detailCache.clear();
     SmartDialog.dismiss(tag: _inviteTag);
+    SmartDialog.dismiss(tag: _requestTag);
   }
 
   /// 房主：通知所有不在当前视频的成员
@@ -233,6 +240,28 @@ class WatchTogetherService extends GetxService with WidgetsBindingObserver {
     _reportState();
     _send({'type': 'invite'});
     SmartDialog.showToast('已通知成员');
+  }
+
+  /// 成员：请求房主观看自己当前的视频（带上当前进度）
+  Future<void> requestHost() async {
+    if (isHost || !_joined) return;
+    final local = _localVideo(PlPlayerController.instance);
+    if (local == null) {
+      SmartDialog.showToast('当前不在视频中');
+      return;
+    }
+    // 带上标题，房主才知道请求的是什么视频
+    await _ensureDetail(local.bvid).timeout(
+      const Duration(seconds: 2),
+      onTimeout: () {},
+    );
+    final p = PlPlayerController.instance;
+    final current = _localVideo(p);
+    if (!_joined || current == null) return;
+    _send({
+      'type': 'request',
+      'state': _stateJson(_buildState(p!, current)),
+    });
   }
 
   /// 成员：回到房主的视频与进度；已在同一视频时强制校准
@@ -354,6 +383,7 @@ class WatchTogetherService extends GetxService with WidgetsBindingObserver {
         _onJoined(msg);
       case 'members':
         _onMembers(msg);
+        _updateMemberStatus();
       case 'state':
         if (isHost) return;
         hostState.value = WtVideoState.fromJson(msg['state']);
@@ -366,6 +396,10 @@ class WatchTogetherService extends GetxService with WidgetsBindingObserver {
           hostState.value = s;
           _maybeShowInvite(s);
         }
+      case 'request':
+        if (isHost) _showRequest(msg);
+      case 'requestSent':
+        SmartDialog.showToast('已向房主发送请求');
       case 'error':
         _onError(msg);
     }
@@ -529,30 +563,82 @@ class WatchTogetherService extends GetxService with WidgetsBindingObserver {
     if (switched) unawaited(_inviteWhenTitleReady(key, local.bvid));
   }
 
+  WtVideoState _buildState(PlPlayerController p, _LocalVideo local) =>
+      WtVideoState(
+        bvid: local.bvid,
+        cid: local.cid,
+        title: _titleOf(local.bvid, local.cid),
+        position: p.positionInMilliseconds,
+        duration: p.durationInMilliseconds,
+        speed: p.playbackSpeed,
+        paused: !p.playerStatus.isPlaying,
+        at: _serverNow,
+      );
+
+  Map<String, dynamic> _stateJson(WtVideoState state) => {
+    'bvid': state.bvid,
+    'cid': state.cid,
+    'title': state.title,
+    'position': state.position,
+    'duration': state.duration,
+    'speed': state.speed,
+    'paused': state.paused,
+  };
+
   void _sendState(PlPlayerController p, _LocalVideo local) {
-    final state = WtVideoState(
-      bvid: local.bvid,
-      cid: local.cid,
-      title: _titleOf(local.bvid, local.cid),
-      position: p.positionInMilliseconds,
-      duration: p.durationInMilliseconds,
-      speed: p.playbackSpeed,
-      paused: !p.playerStatus.isPlaying,
-      at: _serverNow,
-    );
+    final state = _buildState(p, local);
     hostState.value = state;
-    _send({
-      'type': 'state',
-      'state': {
-        'bvid': state.bvid,
-        'cid': state.cid,
-        'title': state.title,
-        'position': state.position,
-        'duration': state.duration,
-        'speed': state.speed,
-        'paused': state.paused,
-      },
-    });
+    _send({'type': 'state', 'state': _stateJson(state)});
+  }
+
+  /// 房主：收到成员的观看请求
+  void _showRequest(Map msg) {
+    final s = WtVideoState.fromJson(msg['state']);
+    if (s == null) return;
+    final from = msg['from'];
+    final name = from is Map ? from['name'] as String? ?? '成员' : '成员';
+    SmartDialog.dismiss(tag: _requestTag);
+    SmartDialog.show(
+      tag: _requestTag,
+      builder: (context) => AlertDialog(
+        title: const Text('一起看'),
+        content: Text(
+          '$name 请求一起看《${s.displayTitle}》\n'
+          '对方进度：${DurationUtils.formatDuration(s.position ~/ 1000)}',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => SmartDialog.dismiss(tag: _requestTag),
+            child: const Text('忽略'),
+          ),
+          TextButton(
+            onPressed: () {
+              SmartDialog.dismiss(tag: _requestTag);
+              _acceptRequest(s);
+            },
+            child: const Text('前往'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 房主接受请求：从对方此刻的进度开始看。房主换到该视频后会自动邀请成员，
+  /// 已在该视频中的成员（包括请求者）按常规规则跟随房主
+  void _acceptRequest(WtVideoState s) {
+    final target = s.targetPosition(_serverNow);
+    final p = PlPlayerController.instance;
+    final local = _localVideo(p);
+    if (local != null && s.isSameVideo(local.bvid, local.cid)) {
+      unawaited(p!.seekTo(Duration(milliseconds: target)));
+      return;
+    }
+    PageUtils.toVideoPage(
+      bvid: s.bvid,
+      cid: s.cid,
+      title: s.title.isEmpty ? null : s.title,
+      progress: target,
+    );
   }
 
   /// 换视频后等标题加载出来（最多 2 秒）再邀请，让成员看到视频名
@@ -635,6 +721,10 @@ class WatchTogetherService extends GetxService with WidgetsBindingObserver {
     final s = hostState.value;
     final p = PlPlayerController.instance;
     final local = _localVideo(p);
+    canRequest.value =
+        local != null &&
+        (s == null || !s.isSameVideo(local.bvid, local.cid)) &&
+        members.any((e) => e.isHost);
     final WtMemberStatus status;
     if (s != null && local != null && s.isSameVideo(local.bvid, local.cid)) {
       status = p!.isBuffering.value

@@ -26,6 +26,9 @@ const (
 	pingInterval = 25 * time.Second
 	maxMsgSize   = 8 * 1024
 	sendBuffer   = 64
+
+	// 成员请求房主观看自己当前视频的冷却时间
+	requestCooldown = 10 * time.Second
 )
 
 var roomIDPattern = regexp.MustCompile(`^[A-Za-z0-9]{1,6}$`)
@@ -78,6 +81,8 @@ type client struct {
 
 	room   *room
 	closed bool
+
+	lastRequest time.Time
 
 	// 令牌桶限流
 	tokens     float64
@@ -237,6 +242,8 @@ func (h *hub) handle(c *client, msg *inMessage) bool {
 		if r := c.room; r != nil && r.host == c && r.state != nil {
 			h.broadcast(r, c, map[string]any{"type": "invite", "state": r.state})
 		}
+	case "request":
+		h.request(c, msg.State)
 	case "status":
 		if c.room != nil {
 			switch msg.Status {
@@ -346,22 +353,51 @@ func (h *hub) dropStale(r *room, stale *client) {
 	h.closeClient(stale)
 }
 
+// sanitizeState 校验并规范化客户端上报的播放状态，写入服务端时间戳。无效时返回 false。
+func sanitizeState(s *VideoState) bool {
+	if s == nil || s.Bvid == "" || len(s.Bvid) > 20 || s.Cid <= 0 {
+		return false
+	}
+	if s.Speed <= 0 || s.Speed > 16 {
+		s.Speed = 1
+	}
+	if s.Position < 0 {
+		s.Position = 0
+	}
+	s.Title = truncate(s.Title, 200)
+	s.At = nowMillis()
+	return true
+}
+
 func (h *hub) updateState(r *room, s *VideoState) {
-	if s != nil {
-		if s.Bvid == "" || len(s.Bvid) > 20 || s.Cid <= 0 {
-			return
-		}
-		if s.Speed <= 0 || s.Speed > 16 {
-			s.Speed = 1
-		}
-		if s.Position < 0 {
-			s.Position = 0
-		}
-		s.Title = truncate(s.Title, 200)
-		s.At = nowMillis()
+	if s != nil && !sanitizeState(s) {
+		return
 	}
 	r.state = s
 	h.broadcast(r, r.host, map[string]any{"type": "state", "state": s})
+}
+
+// request 成员请求房主观看自己当前的视频（含进度），只转发给房主。
+func (h *hub) request(c *client, s *VideoState) {
+	r := c.room
+	if r == nil || r.host == c {
+		return
+	}
+	if r.host == nil {
+		h.sendError(c, "no_host", "房间暂无房主")
+		return
+	}
+	if !sanitizeState(s) {
+		h.sendError(c, "bad_request", "视频信息无效")
+		return
+	}
+	if wait := requestCooldown - time.Since(c.lastRequest); wait > 0 {
+		h.sendError(c, "request_cooldown", "请求过于频繁，请稍后再试")
+		return
+	}
+	c.lastRequest = time.Now()
+	h.sendJSON(r.host, map[string]any{"type": "request", "from": h.info(c), "state": s})
+	h.sendJSON(c, map[string]any{"type": "requestSent"})
 }
 
 func (h *hub) cancelReservation(r *room) {

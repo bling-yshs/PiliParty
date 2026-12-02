@@ -313,6 +313,11 @@ class _WatchTogetherPanelState extends State<WatchTogetherPanel> {
           icon: const Icon(Icons.sync, size: 18),
           label: const Text('返回同步'),
         ),
+        OutlinedButton.icon(
+          onPressed: _service.canRequest.value ? _service.requestHost : null,
+          icon: const Icon(Icons.send_outlined, size: 18),
+          label: const Text('请求房主观看当前视频'),
+        ),
       ],
     );
   }
