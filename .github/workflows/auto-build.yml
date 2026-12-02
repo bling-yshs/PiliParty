@@ -1,0 +1,79 @@
+name: 🛠️ 自动构建 (Auto Build)
+
+on:
+  push:
+    branches:
+      - "**"
+
+jobs:
+  build:
+    name: 📦 构建 arm64-v8a APK (Build arm64-v8a APK)
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+
+    steps:
+      - name: 检出代码 (Checkout)
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: 安装 Java (Install Java)
+        uses: actions/setup-java@v6
+        with:
+          distribution: "zulu"
+          java-version: "17"
+          cache: "gradle"
+          cache-dependency-path: |
+            android/*.gradle*
+            android/**/gradle-wrapper.properties
+
+      - name: 安装 Flutter (Install Flutter)
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version-file: pubspec.yaml
+          cache: true
+
+      - name: 应用 Flutter 补丁 (Apply Flutter Patches)
+        shell: pwsh
+        run: lib/scripts/patch.ps1 android
+        continue-on-error: true
+
+      - name: 配置签名密钥 (Setup Signing Key)
+        env:
+          ANDROID_JKS_BASE64: ${{ secrets.ANDROID_JKS_BASE64 }}
+          ANDROID_JKS_PASSWORD: ${{ secrets.ANDROID_JKS_PASSWORD }}
+          ANDROID_KEY_NAME: ${{ secrets.ANDROID_KEY_NAME }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$ANDROID_JKS_BASE64" ]; then
+            echo "$ANDROID_JKS_BASE64" | base64 --decode > android/app/key.jks
+            {
+              echo "storeFile=key.jks"
+              echo "storePassword=$ANDROID_JKS_PASSWORD"
+              echo "keyAlias=$ANDROID_KEY_NAME"
+              echo "keyPassword=$ANDROID_KEY_PASSWORD"
+            } > android/key.properties
+          fi
+
+      - name: 设置并提取版本号 (Set and Extract Version)
+        shell: pwsh
+        run: lib/scripts/build.ps1 android
+
+      - name: 运行 build 构建 (Run Flutter Build)
+        run: flutter build apk --release --split-per-abi --target-platform android-arm64 --dart-define-from-file=pili_release.json --pub
+
+      - name: 整理构建产物 (Prepare Build Artifacts)
+        run: |
+          for file in build/app/outputs/flutter-apk/app-*-release.apk; do
+            abi=$(echo "$file" | sed -E 's|.*app-(.*)-release\.apk|\1|')
+            mv "$file" "PiliNara_android_${{ env.version }}_${abi}.apk"
+          done
+
+      - name: 上传构建产物 (Upload Build Artifacts)
+        uses: actions/upload-artifact@v7
+        with:
+          archive: false
+          name: Android_arm64-v8a
+          path: PiliNara_android_*_arm64-v8a.apk
