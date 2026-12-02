@@ -1,7 +1,7 @@
-package com.example.pilinara;
+package com.yshs.piliparty;
 
-import static com.example.pilinara.MediaHelper.getCustomRemoteAction;
-import static com.example.pilinara.MediaHelper.getRemoteAction;
+import static com.yshs.piliparty.MediaHelper.getCustomRemoteAction;
+import static com.yshs.piliparty.MediaHelper.getRemoteAction;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;

@@ -1,4 +1,4 @@
-package com.example.pilinara
+package com.yshs.piliparty
 
 import android.os.Build
 import android.os.Bundle

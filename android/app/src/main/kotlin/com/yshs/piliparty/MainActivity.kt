@@ -1,4 +1,4 @@
-package com.example.pilinara
+package com.yshs.piliparty
 
 import android.content.res.Configuration
 import android.os.Build
@@ -14,7 +14,7 @@ class MainActivity : AudioServiceActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
 
-        methodChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "PiliNara")
+        methodChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "PiliParty")
         methodChannel.setMethodCallHandler { call, result ->
             when (call.method) {
                 else -> result.notImplemented()

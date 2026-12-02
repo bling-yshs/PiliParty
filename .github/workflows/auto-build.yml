@@ -57,23 +57,25 @@ jobs:
             } > android/key.properties
           fi
 
-      - name: 设置并提取版本号 (Set and Extract Version)
+      - name: 读取版本号 (Read Version)
+        id: version
+        run: echo "name=$(grep -oP '^version:\s*\K[\d.]+' pubspec.yaml)" >> "$GITHUB_OUTPUT"
+
+      - name: 设置构建信息 (Set Build Info)
         shell: pwsh
         run: lib/scripts/build.ps1 android
 
       - name: 运行 build 构建 (Run Flutter Build)
-        run: flutter build apk --release --split-per-abi --target-platform android-arm64 --dart-define-from-file=pili_release.json --pub
+        run: flutter build apk --release --target-platform android-arm64 --dart-define-from-file=pili_release.json --pub
 
       - name: 整理构建产物 (Prepare Build Artifacts)
         run: |
-          for file in build/app/outputs/flutter-apk/app-*-release.apk; do
-            abi=$(echo "$file" | sed -E 's|.*app-(.*)-release\.apk|\1|')
-            mv "$file" "PiliNara_android_${{ env.version }}_${abi}.apk"
-          done
+          mkdir -p dist
+          mv build/app/outputs/flutter-apk/app-release.apk "dist/PiliParty-${{ steps.version.outputs.name }}-arm64.apk"
 
       - name: 上传构建产物 (Upload Build Artifacts)
         uses: actions/upload-artifact@v7
         with:
           archive: false
-          name: Android_arm64-v8a
-          path: PiliNara_android_*_arm64-v8a.apk
+          name: PiliParty-${{ steps.version.outputs.name }}-arm64
+          path: dist/PiliParty-${{ steps.version.outputs.name }}-arm64.apk

@@ -1,4 +1,4 @@
-package com.example.pilinara
+package com.yshs.piliparty
 
 import android.annotation.SuppressLint
 import android.content.Context
