@@ -57,6 +57,12 @@ class WatchTogetherService extends GetxService with WidgetsBindingObserver {
   /// 成员正在看与房主不同的视频且房间有房主（决定「请求房主观看」是否可用）
   final canRequest = false.obs;
 
+  /// 房间共享的待看播放列表
+  final playlist = <WtPlaylistItem>[].obs;
+
+  /// 自己播放器当前的视频（bvid:cid），不在普通视频中时为 null
+  final currentVideo = Rxn<String>();
+
   bool get inRoom => roomId.value != null;
   bool get isHost => role.value == WtRole.host;
 
@@ -227,6 +233,8 @@ class WatchTogetherService extends GetxService with WidgetsBindingObserver {
     hostState.value = null;
     hostInVideo.value = false;
     canRequest.value = false;
+    playlist.clear();
+    currentVideo.value = null;
     selfId.value = '';
     connState.value = WtConnState.idle;
     _reportedStatus = null;
@@ -285,19 +293,65 @@ class WatchTogetherService extends GetxService with WidgetsBindingObserver {
       SmartDialog.showToast('已同步到房主进度');
       return;
     }
-    unawaited(_openVideo(s, s.targetPosition(_serverNow)));
+    unawaited(
+      _openVideo(s.bvid, s.cid, s.title, s.targetPosition(_serverNow)),
+    );
   }
 
-  /// 打开另一个视频页。全屏是共享播放器上的状态，先退出再跳转，避免新页面继承异常的全屏状态
-  Future<void> _openVideo(WtVideoState s, int progress) async {
+  /// 把自己正在看的视频加入房间播放列表（房主和成员均可）
+  Future<void> addCurrentToPlaylist() async {
+    if (!_joined) return;
+    final local = _localVideo(PlPlayerController.instance);
+    if (local == null) {
+      SmartDialog.showToast('当前不在视频中');
+      return;
+    }
+    await _ensureDetail(local.bvid).timeout(
+      const Duration(seconds: 2),
+      onTimeout: () {},
+    );
+    final p = PlPlayerController.instance;
+    final current = _localVideo(p);
+    if (!_joined || current == null) return;
+    _send({
+      'type': 'playlistAdd',
+      'state': _stateJson(_buildState(p!, current)),
+    });
+  }
+
+  void removeFromPlaylist(String id) {
+    if (_joined) _send({'type': 'playlistRemove', 'id': id});
+  }
+
+  /// 房主：从播放列表跳到该视频（从头播放），并将其移出列表。
+  /// 换视频后由常规逻辑自动邀请成员
+  void playFromPlaylist(WtPlaylistItem item) {
+    if (!isHost || !_joined) return;
+    removeFromPlaylist(item.id);
+    final local = _localVideo(PlPlayerController.instance);
+    if (local != null && item.isSameVideo(local.bvid, local.cid)) {
+      unawaited(PlPlayerController.instance!.seekTo(Duration.zero));
+      return;
+    }
+    unawaited(_openVideo(item.bvid, item.cid, item.title, 0));
+  }
+
+  /// 打开另一个视频页。全屏是共享播放器上的状态，先退出再跳转，避免新页面继承异常的全屏状态。
+  /// [progress] 为 0 时从头播放（不走历史进度）
+  Future<void> _openVideo(
+    String bvid,
+    int cid,
+    String title,
+    int progress,
+  ) async {
     final p = PlPlayerController.instance;
     if (p != null && p.isFullScreen.value) {
       await p.triggerFullScreen(status: false);
     }
     PageUtils.toVideoPage(
-      bvid: s.bvid,
-      cid: s.cid,
-      title: s.title.isEmpty ? null : s.title,
+      bvid: bvid,
+      cid: cid,
+      title: title.isEmpty ? null : title,
       progress: progress,
     );
   }
@@ -415,6 +469,10 @@ class WatchTogetherService extends GetxService with WidgetsBindingObserver {
         }
       case 'request':
         if (isHost) _showRequest(msg);
+      case 'playlist':
+        _onPlaylist(msg);
+      case 'playlistAdded':
+        SmartDialog.showToast('已加入播放列表');
       case 'requestSent':
         SmartDialog.showToast('已向房主发送请求');
       case 'error':
@@ -451,6 +509,8 @@ class WatchTogetherService extends GetxService with WidgetsBindingObserver {
     }
     hostState.value = WtVideoState.fromJson(msg['state']);
     _onMembers(msg);
+    _onPlaylist(msg);
+    _updateCurrentVideo();
     connState.value = WtConnState.connected;
     _reportedStatus = null;
     _lastCorrection = 0;
@@ -473,6 +533,14 @@ class WatchTogetherService extends GetxService with WidgetsBindingObserver {
       _calibrate();
       _updateMemberStatus();
     }
+  }
+
+  void _onPlaylist(Map msg) {
+    final list = msg['playlist'];
+    if (list is! List) return;
+    playlist.value = [
+      for (final e in list) ?WtPlaylistItem.fromJson(e),
+    ];
   }
 
   void _onMembers(Map msg) {
@@ -515,6 +583,7 @@ class WatchTogetherService extends GetxService with WidgetsBindingObserver {
     if (!_joined) return;
     _tick++;
     if (_tick % _pingTicks == 0) _sendPing();
+    _updateCurrentVideo();
     if (isHost) {
       if (_tick % _hostReportTicks == 0) _reportState();
     } else {
@@ -527,12 +596,18 @@ class WatchTogetherService extends GetxService with WidgetsBindingObserver {
     if (!_joined) return;
     _eventDebounce?.cancel();
     _eventDebounce = Timer(const Duration(milliseconds: 200), () {
+      _updateCurrentVideo();
       if (isHost) {
         _reportState();
       } else {
         _updateMemberStatus();
       }
     });
+  }
+
+  void _updateCurrentVideo() {
+    final local = _localVideo(PlPlayerController.instance);
+    currentVideo.value = local == null ? null : '${local.bvid}:${local.cid}';
   }
 
   _LocalVideo? _localVideo(PlPlayerController? p) {
@@ -632,7 +707,7 @@ class WatchTogetherService extends GetxService with WidgetsBindingObserver {
       unawaited(p!.seekTo(Duration(milliseconds: target)));
       return;
     }
-    unawaited(_openVideo(s, target));
+    unawaited(_openVideo(s.bvid, s.cid, s.title, target));
   }
 
   /// 换视频后等标题加载出来（最多 2 秒）再邀请，让成员看到视频名

@@ -29,6 +29,8 @@ const (
 
 	// 成员请求房主观看自己当前视频的冷却时间
 	requestCooldown = 10 * time.Second
+
+	maxPlaylistItems = 50
 )
 
 var roomIDPattern = regexp.MustCompile(`^[A-Za-z0-9]{1,6}$`)
@@ -58,6 +60,20 @@ type inMessage struct {
 	T        int64       `json:"t"`
 	// Auto 标记邀请是否由房主换视频自动触发（成员端据此决定跟随者是否倒计时自动跟随）
 	Auto bool `json:"auto"`
+	// ID 播放列表项 ID（playlistRemove 使用）
+	ID string `json:"id"`
+}
+
+// playlistItem 房间共享的待看列表项。addedByClientID 用于判断归属（重连后仍能删除自己加的），
+// 不下发；下发时按接收者计算 mine。
+type playlistItem struct {
+	id              string
+	bvid            string
+	cid             int64
+	title           string
+	duration        int64
+	addedByName     string
+	addedByClientID string
 }
 
 type memberInfo struct {
@@ -102,6 +118,8 @@ type room struct {
 	reserveTimer   *time.Timer
 
 	state *VideoState
+
+	playlist []*playlistItem
 }
 
 type hub struct {
@@ -246,6 +264,10 @@ func (h *hub) handle(c *client, msg *inMessage) bool {
 		}
 	case "request":
 		h.request(c, msg.State)
+	case "playlistAdd":
+		h.playlistAdd(c, msg.State)
+	case "playlistRemove":
+		h.playlistRemove(c, msg.ID)
 	case "status":
 		if c.room != nil {
 			switch msg.Status {
@@ -344,9 +366,85 @@ func (h *hub) join(c *client, msg *inMessage) {
 		"state":      r.state,
 		"members":    h.memberList(r),
 		"hostAway":   h.hostAway(r),
+		"playlist":   h.playlistFor(r, c),
 		"serverTime": nowMillis(),
 	})
 	h.broadcastMembers(r)
+}
+
+func (h *hub) playlistAdd(c *client, s *VideoState) {
+	r := c.room
+	if r == nil {
+		return
+	}
+	if !sanitizeState(s) {
+		h.sendError(c, "bad_request", "视频信息无效")
+		return
+	}
+	for _, item := range r.playlist {
+		if item.bvid == s.Bvid && item.cid == s.Cid {
+			h.sendError(c, "playlist_duplicate", "该视频已在播放列表中")
+			return
+		}
+	}
+	if len(r.playlist) >= maxPlaylistItems {
+		h.sendError(c, "playlist_full", "播放列表已满")
+		return
+	}
+	r.playlist = append(r.playlist, &playlistItem{
+		id:              randomID(),
+		bvid:            s.Bvid,
+		cid:             s.Cid,
+		title:           s.Title,
+		duration:        s.Duration,
+		addedByName:     c.name,
+		addedByClientID: c.clientID,
+	})
+	h.sendJSON(c, map[string]any{"type": "playlistAdded"})
+	h.broadcastPlaylist(r)
+}
+
+// playlistRemove 房主可删除任意项，成员只能删除自己添加的。房主从列表播放时也走这里移除。
+func (h *hub) playlistRemove(c *client, id string) {
+	r := c.room
+	if r == nil {
+		return
+	}
+	for i, item := range r.playlist {
+		if item.id != id {
+			continue
+		}
+		if r.host != c && item.addedByClientID != c.clientID {
+			h.sendError(c, "forbidden", "只能删除自己添加的视频")
+			return
+		}
+		r.playlist = append(r.playlist[:i], r.playlist[i+1:]...)
+		h.broadcastPlaylist(r)
+		return
+	}
+}
+
+func (h *hub) playlistFor(r *room, c *client) []map[string]any {
+	list := make([]map[string]any, 0, len(r.playlist))
+	for _, item := range r.playlist {
+		list = append(list, map[string]any{
+			"id":       item.id,
+			"bvid":     item.bvid,
+			"cid":      item.cid,
+			"title":    item.title,
+			"duration": item.duration,
+			"addedBy":  item.addedByName,
+			"mine":     item.addedByClientID == c.clientID,
+		})
+	}
+	return list
+}
+
+// broadcastPlaylist 按接收者单独下发，以便计算每一项的 mine。
+func (h *hub) broadcastPlaylist(r *room) {
+	for c := range r.clients {
+		h.sendJSON(c, map[string]any{"type": "playlist", "playlist": h.playlistFor(r, c)})
+	}
 }
 
 func (h *hub) dropStale(r *room, stale *client) {

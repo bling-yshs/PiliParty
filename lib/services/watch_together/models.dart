@@ -97,6 +97,49 @@ class WtMember {
   );
 }
 
+/// 房间共享播放列表（待看队列）中的一项。[mine] 表示是否由自己添加
+class WtPlaylistItem {
+  const WtPlaylistItem({
+    required this.id,
+    required this.bvid,
+    required this.cid,
+    required this.title,
+    required this.duration,
+    required this.addedBy,
+    required this.mine,
+  });
+
+  final String id;
+  final String bvid;
+  final int cid;
+  final String title;
+  final int duration;
+  final String addedBy;
+  final bool mine;
+
+  String get displayTitle => title.isEmpty ? bvid : title;
+
+  bool isSameVideo(String? bvid, int? cid) =>
+      this.bvid == bvid && this.cid == cid;
+
+  static WtPlaylistItem? fromJson(Object? json) {
+    if (json is! Map) return null;
+    final id = json['id'];
+    final bvid = json['bvid'];
+    final cid = json['cid'];
+    if (id is! String || bvid is! String || cid is! num) return null;
+    return WtPlaylistItem(
+      id: id,
+      bvid: bvid,
+      cid: cid.toInt(),
+      title: json['title'] as String? ?? '',
+      duration: (json['duration'] as num?)?.toInt() ?? 0,
+      addedBy: json['addedBy'] as String? ?? '',
+      mine: json['mine'] == true,
+    );
+  }
+}
+
 /// 邀请链接：piliparty://room?server=wss://...&id=ABC&pwd=...
 class WtInviteLink {
   const WtInviteLink({

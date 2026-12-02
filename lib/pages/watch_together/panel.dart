@@ -4,6 +4,7 @@ import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/models/common/image_type.dart';
 import 'package:PiliPlus/services/watch_together/models.dart';
 import 'package:PiliPlus/services/watch_together/watch_together_service.dart';
+import 'package:PiliPlus/utils/duration_utils.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
@@ -226,6 +227,8 @@ class _WatchTogetherPanelState extends State<WatchTogetherPanel> {
           ),
         ),
         const SizedBox(height: 16),
+        _buildPlaylist(theme, hintStyle),
+        const SizedBox(height: 16),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16),
           child: Text(
@@ -258,6 +261,82 @@ class _WatchTogetherPanelState extends State<WatchTogetherPanel> {
                           : colorScheme.outline,
                     ),
                   ),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildPlaylist(ThemeData theme, TextStyle? hintStyle) {
+    final items = _service.playlist;
+    final current = _service.currentVideo.value;
+    final isHost = _service.isHost;
+    final inList =
+        current != null && items.any((e) => '${e.bvid}:${e.cid}' == current);
+    final String? hint;
+    if (items.isEmpty) {
+      hint = isHost ? '暂无视频，成员可以把正在看的视频加进来' : '暂无视频，把正在看的视频加进来，等房主播放';
+    } else {
+      hint = isHost ? '点击视频即可切换过去从头播放，并从列表移除' : null;
+    }
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(left: 16, right: 8),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  '播放列表（${items.length}）',
+                  style: theme.textTheme.titleSmall,
+                ),
+              ),
+              TextButton.icon(
+                onPressed: current == null || inList
+                    ? null
+                    : _service.addCurrentToPlaylist,
+                icon: const Icon(Icons.playlist_add, size: 18),
+                label: Text(inList ? '已在列表中' : '加入当前视频'),
+              ),
+            ],
+          ),
+        ),
+        if (hint != null)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Text(hint, style: hintStyle),
+          ),
+        for (final item in items)
+          ListTile(
+            dense: true,
+            onTap: isHost
+                ? () {
+                    Navigator.pop(context);
+                    _service.playFromPlaylist(item);
+                  }
+                : null,
+            leading: const Icon(Icons.play_circle_outline),
+            title: Text(
+              item.displayTitle,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+            subtitle: Text(
+              [
+                '${item.addedBy} 添加',
+                if (item.duration > 0)
+                  DurationUtils.formatDuration(item.duration ~/ 1000),
+              ].join(' · '),
+            ),
+            trailing: isHost || item.mine
+                ? IconButton(
+                    tooltip: '移除',
+                    iconSize: 20,
+                    onPressed: () => _service.removeFromPlaylist(item.id),
+                    icon: const Icon(Icons.close),
+                  )
+                : null,
           ),
       ],
     );
