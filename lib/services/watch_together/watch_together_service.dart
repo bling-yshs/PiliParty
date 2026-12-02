@@ -6,6 +6,7 @@ import 'dart:math' show min;
 import 'package:PiliPlus/http/video.dart';
 import 'package:PiliPlus/models/common/video/video_type.dart';
 import 'package:PiliPlus/models_new/video/video_detail/data.dart';
+import 'package:PiliPlus/pages/watch_together/banner.dart';
 import 'package:PiliPlus/plugin/pl_player/controller.dart';
 import 'package:PiliPlus/plugin/pl_player/models/data_status.dart';
 import 'package:PiliPlus/services/watch_together/models.dart';
@@ -33,8 +34,8 @@ typedef _LocalVideo = ({String bvid, int cid});
 class WatchTogetherService extends GetxService with WidgetsBindingObserver {
   static WatchTogetherService get to => Get.find<WatchTogetherService>();
 
-  static const _inviteTag = 'watch_together_invite';
-  static const _requestTag = 'watch_together_request';
+  static const _bannerTagPrefix = 'watch_together_banner_';
+  static const _followCountdown = 3;
   static const _hostReportTicks = 2;
   static const _pingTicks = 15;
   static const _playingThreshold = 1000;
@@ -82,6 +83,13 @@ class WatchTogetherService extends GetxService with WidgetsBindingObserver {
 
   int _lastCorrection = 0;
   WtMemberStatus? _reportedStatus;
+
+  /// 成员最近一次跟随的房主视频（bvid:cid）。房主换视频时，若成员还停在这个视频上，
+  /// 说明他刚才是跟随者，应倒计时自动跟过去
+  String? _followedVideoKey;
+
+  String? _bannerTag;
+  int _bannerSeq = 0;
   String? _reportedVideoKey;
   bool _reportedOnce = false;
 
@@ -226,8 +234,8 @@ class WatchTogetherService extends GetxService with WidgetsBindingObserver {
     _reportedOnce = false;
     _bestRtt = 1 << 30;
     if (_detailCache.length > 50) _detailCache.clear();
-    SmartDialog.dismiss(tag: _inviteTag);
-    SmartDialog.dismiss(tag: _requestTag);
+    _followedVideoKey = null;
+    _dismissBanner();
   }
 
   /// 房主：通知所有不在当前视频的成员
@@ -238,7 +246,7 @@ class WatchTogetherService extends GetxService with WidgetsBindingObserver {
       return;
     }
     _reportState();
-    _send({'type': 'invite'});
+    _send({'type': 'invite', 'auto': false});
     SmartDialog.showToast('已通知成员');
   }
 
@@ -277,11 +285,20 @@ class WatchTogetherService extends GetxService with WidgetsBindingObserver {
       SmartDialog.showToast('已同步到房主进度');
       return;
     }
+    unawaited(_openVideo(s, s.targetPosition(_serverNow)));
+  }
+
+  /// 打开另一个视频页。全屏是共享播放器上的状态，先退出再跳转，避免新页面继承异常的全屏状态
+  Future<void> _openVideo(WtVideoState s, int progress) async {
+    final p = PlPlayerController.instance;
+    if (p != null && p.isFullScreen.value) {
+      await p.triggerFullScreen(status: false);
+    }
     PageUtils.toVideoPage(
       bvid: s.bvid,
       cid: s.cid,
       title: s.title.isEmpty ? null : s.title,
-      progress: s.targetPosition(_serverNow),
+      progress: progress,
     );
   }
 
@@ -394,7 +411,7 @@ class WatchTogetherService extends GetxService with WidgetsBindingObserver {
         final s = WtVideoState.fromJson(msg['state']);
         if (s != null) {
           hostState.value = s;
-          _maybeShowInvite(s);
+          _maybeShowInvite(s, auto: msg['auto'] == true);
         }
       case 'request':
         if (isHost) _showRequest(msg);
@@ -597,29 +614,11 @@ class WatchTogetherService extends GetxService with WidgetsBindingObserver {
     if (s == null) return;
     final from = msg['from'];
     final name = from is Map ? from['name'] as String? ?? '成员' : '成员';
-    SmartDialog.dismiss(tag: _requestTag);
-    SmartDialog.show(
-      tag: _requestTag,
-      builder: (context) => AlertDialog(
-        title: const Text('一起看'),
-        content: Text(
-          '$name 请求一起看《${s.displayTitle}》\n'
-          '对方进度：${DurationUtils.formatDuration(s.position ~/ 1000)}',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => SmartDialog.dismiss(tag: _requestTag),
-            child: const Text('忽略'),
-          ),
-          TextButton(
-            onPressed: () {
-              SmartDialog.dismiss(tag: _requestTag);
-              _acceptRequest(s);
-            },
-            child: const Text('前往'),
-          ),
-        ],
-      ),
+    _showBanner(
+      message:
+          '$name 请求一起看《${s.displayTitle}》'
+          ' · ${DurationUtils.formatDuration(s.position ~/ 1000)}',
+      onConfirm: () => _acceptRequest(s),
     );
   }
 
@@ -633,12 +632,7 @@ class WatchTogetherService extends GetxService with WidgetsBindingObserver {
       unawaited(p!.seekTo(Duration(milliseconds: target)));
       return;
     }
-    PageUtils.toVideoPage(
-      bvid: s.bvid,
-      cid: s.cid,
-      title: s.title.isEmpty ? null : s.title,
-      progress: target,
-    );
+    unawaited(_openVideo(s, target));
   }
 
   /// 换视频后等标题加载出来（最多 2 秒）再邀请，让成员看到视频名
@@ -652,7 +646,7 @@ class WatchTogetherService extends GetxService with WidgetsBindingObserver {
     final local = _localVideo(p);
     if (local == null) return;
     _sendState(p!, local);
-    _send({'type': 'invite'});
+    _send({'type': 'invite', 'auto': true});
   }
 
   Future<void> _ensureDetail(String bvid) async {
@@ -727,6 +721,7 @@ class WatchTogetherService extends GetxService with WidgetsBindingObserver {
         members.any((e) => e.isHost);
     final WtMemberStatus status;
     if (s != null && local != null && s.isSameVideo(local.bvid, local.cid)) {
+      _followedVideoKey = '${local.bvid}:${local.cid}';
       status = p!.isBuffering.value
           ? WtMemberStatus.buffering
           : WtMemberStatus.following;
@@ -739,30 +734,70 @@ class WatchTogetherService extends GetxService with WidgetsBindingObserver {
     }
   }
 
-  void _maybeShowInvite(WtVideoState s) {
+  /// [auto] 为 true 表示房主换视频触发的自动邀请：刚才在跟随的成员倒计时自动跟过去；
+  /// 暂离的成员和「发起同步」的手动邀请只显示普通横幅
+  void _maybeShowInvite(WtVideoState s, {bool auto = false}) {
     final local = _localVideo(PlPlayerController.instance);
     if (local != null && s.isSameVideo(local.bvid, local.cid)) return;
-    SmartDialog.dismiss(tag: _inviteTag);
+    final wasFollowing =
+        auto &&
+        local != null &&
+        _followedVideoKey == '${local.bvid}:${local.cid}';
+    // 只生效一次：取消跟随后留在原视频上的成员，房主再换视频时不应再倒计时
+    _followedVideoKey = null;
+    if (wasFollowing) {
+      _showBanner(
+        message: '房主切换到《${s.displayTitle}》',
+        countdown: _followCountdown,
+        onConfirm: syncToHost,
+      );
+    } else {
+      _showBanner(
+        message: '房主邀请你一起看《${s.displayTitle}》',
+        onConfirm: syncToHost,
+      );
+    }
+  }
+
+  /// 顶部非模态横幅，同一时间只保留一条；每条用独立 tag，
+  /// 避免旧横幅的定时器误关新横幅
+  void _showBanner({
+    required String message,
+    required VoidCallback onConfirm,
+    int? countdown,
+  }) {
+    _dismissBanner();
+    final tag = _bannerTag = '$_bannerTagPrefix${_bannerSeq++}';
+    void close() {
+      if (_bannerTag == tag) _bannerTag = null;
+      SmartDialog.dismiss(tag: tag);
+    }
+
     SmartDialog.show(
-      tag: _inviteTag,
-      builder: (context) => AlertDialog(
-        title: const Text('一起看'),
-        content: Text('房主邀请你一起看《${s.displayTitle}》'),
-        actions: [
-          TextButton(
-            onPressed: () => SmartDialog.dismiss(tag: _inviteTag),
-            child: const Text('忽略'),
-          ),
-          TextButton(
-            onPressed: () {
-              SmartDialog.dismiss(tag: _inviteTag);
-              syncToHost();
-            },
-            child: const Text('前往'),
-          ),
-        ],
+      tag: tag,
+      alignment: Alignment.topCenter,
+      usePenetrate: true,
+      clickMaskDismiss: false,
+      maskColor: Colors.transparent,
+      bindPage: false,
+      backType: SmartBackType.ignore,
+      animationType: SmartAnimationType.centerFade_otherSlide,
+      builder: (_) => WatchTogetherBanner(
+        message: message,
+        countdown: countdown,
+        onConfirm: () {
+          close();
+          onConfirm();
+        },
+        onClose: close,
       ),
     );
+  }
+
+  void _dismissBanner() {
+    final tag = _bannerTag;
+    _bannerTag = null;
+    if (tag != null) SmartDialog.dismiss(tag: tag);
   }
 
   // ---------------------------------------------------------------- 剪贴板

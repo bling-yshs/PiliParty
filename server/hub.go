@@ -56,6 +56,8 @@ type inMessage struct {
 	State    *VideoState `json:"state"`
 	Status   string      `json:"status"`
 	T        int64       `json:"t"`
+	// Auto 标记邀请是否由房主换视频自动触发（成员端据此决定跟随者是否倒计时自动跟随）
+	Auto bool `json:"auto"`
 }
 
 type memberInfo struct {
@@ -240,7 +242,7 @@ func (h *hub) handle(c *client, msg *inMessage) bool {
 		}
 	case "invite":
 		if r := c.room; r != nil && r.host == c && r.state != nil {
-			h.broadcast(r, c, map[string]any{"type": "invite", "state": r.state})
+			h.broadcast(r, c, map[string]any{"type": "invite", "state": r.state, "auto": msg.Auto})
 		}
 	case "request":
 		h.request(c, msg.State)
