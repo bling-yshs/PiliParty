@@ -192,6 +192,13 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
 
   String get bvid => _bvid!;
 
+  String? get currentBvid => _bvid;
+
+  VideoType get videoType => _videoType;
+
+  /// 一起看：播放/暂停/拖动/倍速/换视频/销毁时回调，用于房主立即上报状态
+  static void Function()? onWatchTogetherEvent;
+
   bool isCurrentVideoSource({
     required String bvid,
     required int cid,
@@ -1114,6 +1121,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
       position.value = buffered.value = seekTo?.inSeconds ?? 0;
 
       dataStatus.value = .loaded;
+      onWatchTogetherEvent?.call();
       if (_canUseSeekPreview) {
         unawaited(ensureVideoShot());
       }
@@ -1412,6 +1420,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
         for (final element in _statusListeners) {
           element(playing ? .playing : .paused);
         }
+        onWatchTogetherEvent?.call();
 
         final seconds = videoPlayerController!.state.position.inSeconds;
         if (seconds != 0) {
@@ -1428,6 +1437,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
           for (final element in _statusListeners) {
             element(.completed);
           }
+          onWatchTogetherEvent?.call();
 
           makeHeartBeat(-1, type: .completed);
         }
@@ -1553,6 +1563,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     try {
       await _videoPlayerController?.seek(position);
       _updateIOSPip(position);
+      onWatchTogetherEvent?.call();
     } catch (e) {
       if (kDebugMode) debugPrint('seek failed: $e');
     }
@@ -1567,6 +1578,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     await _videoPlayerController?.setRate(speed);
     if (!isLive) _playbackSpeed.value = speed;
     _updatePlaybackState();
+    onWatchTogetherEvent?.call();
     if (danmakuController != null) {
       try {
         danmakuController?.updateOption(
@@ -2698,6 +2710,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     danmakuMaskPath.dispose();
     _instance = null;
     videoPlayerServiceHandler?.clear();
+    onWatchTogetherEvent?.call();
   }
 
   static void updatePlayCount() {

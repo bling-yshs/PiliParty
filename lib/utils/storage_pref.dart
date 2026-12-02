@@ -608,6 +608,10 @@ abstract final class Pref {
     defaultValue: HttpString.sponsorBlockBaseUrl,
   );
 
+  /// 一起看服务器地址（已规范化），未配置时为空字符串
+  static String get watchTogetherServer =>
+      _setting.get(SettingBoxKey.watchTogetherServer, defaultValue: '');
+
   static bool get blockTrack =>
       _setting.get(SettingBoxKey.blockTrack, defaultValue: !kDebugMode);
 

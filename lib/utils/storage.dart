@@ -37,6 +37,8 @@ abstract final class GStorage {
   static const nonExportableSettingKeys = {
     SettingBoxKey.aiModelListCache,
     SettingBoxKey.aiModelListCacheTime,
+    SettingBoxKey.watchTogetherClientId,
+    SettingBoxKey.watchTogetherHandledLink,
   };
   static late final Box<Uint8List>? reply;
 

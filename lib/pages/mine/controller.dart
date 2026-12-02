@@ -21,6 +21,7 @@ import 'package:PiliPlus/models_new/sub/sub/list.dart';
 import 'package:PiliPlus/pages/common/common_controller.dart'
     show ScrollOrRefreshMixin;
 import 'package:PiliPlus/pages/common/common_list_controller.dart';
+import 'package:PiliPlus/pages/watch_together/server_dialog.dart';
 import 'package:PiliPlus/services/account_service.dart';
 import 'package:PiliPlus/utils/accounts.dart';
 import 'package:PiliPlus/utils/accounts/account.dart';
@@ -99,6 +100,11 @@ class MineController extends GetxController
           Get.toNamed('/later');
         }
       },
+    ),
+    (
+      icon: Icons.groups_outlined,
+      title: '一起看',
+      onTap: () => showWatchTogetherServerDialog(Get.context!),
     ),
   ];
 

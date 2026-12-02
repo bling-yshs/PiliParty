@@ -225,6 +225,10 @@ abstract final class SettingBoxKey {
       aiAutoScroll = 'aiAutoScroll',
       aiReasoningEffort = 'aiReasoningEffort';
 
+  static const String watchTogetherServer = 'watchTogetherServer',
+      watchTogetherClientId = 'watchTogetherClientId',
+      watchTogetherHandledLink = 'watchTogetherHandledLink';
+
   static const String enableFullScreenSC = 'enableFullScreenSC',
       fullScreenSCOpacity = 'fullScreenSCOpacity',
       fullScreenSCScale = 'fullScreenSCScale';
