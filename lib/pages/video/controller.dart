@@ -779,6 +779,16 @@ class VideoDetailController extends GetxController
 
   bool isPortrait = true;
 
+  /// 返回当前视频是否应使用移动端横屏全屏控制栏。
+  bool get useLandscapeControls =>
+      PlatformUtils.isMobile &&
+      isFullScreen &&
+      !isPortrait &&
+      !plPlayerController.isPipMode;
+
+  /// 横屏时为进度信息和播放按钮预留的底部高度。
+  static const landscapeControlsHeight = 112;
+
   bool get horizontalScreen => plPlayerController.horizontalScreen;
 
   bool get showVideoSheet =>

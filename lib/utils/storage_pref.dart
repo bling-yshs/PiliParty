@@ -1510,8 +1510,9 @@ abstract final class Pref {
   static bool get showFsLockBtn =>
       _setting.get(SettingBoxKey.showFsLockBtn, defaultValue: true);
 
-  static bool get showFsLockBtnRight =>
-      _setting.get(SettingBoxKey.showFsLockBtnRight, defaultValue: false);
+  /// 返回用户指定的锁定按钮位置，未设置时由播放器布局决定。
+  static bool? get showFsLockBtnRight =>
+      _setting.get(SettingBoxKey.showFsLockBtnRight);
 
   static bool get lockFsRotation =>
       _setting.get(SettingBoxKey.lockFsRotation, defaultValue: false);

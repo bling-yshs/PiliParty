@@ -256,6 +256,16 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
 
   /// 弹幕开关
   late final RxBool enableShowDanmaku = Pref.enableShowDanmaku.obs;
+
+  /// 切换视频弹幕显示状态，并在使用全局播放配置时保存选择。
+  void toggleVideoDanmaku() {
+    final enabled = !enableShowDanmaku.value;
+    enableShowDanmaku.value = enabled;
+    if (!tempPlayerConf) {
+      setting.put(SettingBoxKey.enableShowDanmaku, enabled);
+    }
+  }
+
   late final RxBool enableShowLiveDanmaku = Pref.enableShowLiveDanmaku.obs;
   RxBool get enableShowDanmakuAdaptive =>
       isLive ? enableShowLiveDanmaku : enableShowDanmaku;

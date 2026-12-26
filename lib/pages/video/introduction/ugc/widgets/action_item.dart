@@ -33,6 +33,7 @@ class ActionItem extends StatelessWidget {
   final void Function([bool])? onCancelTriple;
   final bool _isThumbsUp;
 
+  /// 根据 [context] 的主题和按钮的选中状态返回视频互动控件。
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -42,7 +43,7 @@ class ActionItem extends StatelessWidget {
         : colorScheme.primary;
     Widget child = Icon(
       selectStatus ? selectIcon!.icon! : icon.icon,
-      size: 18,
+      size: icon.size ?? 18,
       color: selectStatus ? primary : icon.color ?? colorScheme.outline,
       semanticLabel: semanticsLabel,
     );

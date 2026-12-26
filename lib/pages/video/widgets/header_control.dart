@@ -7,6 +7,7 @@ import 'package:PiliPlus/common/widgets/button/icon_button.dart';
 import 'package:PiliPlus/common/widgets/custom_icon.dart';
 import 'package:PiliPlus/common/widgets/dialog/report.dart';
 import 'package:PiliPlus/common/widgets/dialog/simple_dialog_option.dart';
+import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/common/widgets/marquee.dart';
 import 'package:PiliPlus/common/widgets/player_bar.dart';
 import 'package:PiliPlus/http/danmaku.dart';
@@ -45,6 +46,7 @@ import 'package:PiliPlus/utils/connectivity_utils.dart';
 import 'package:PiliPlus/utils/extension/num_ext.dart';
 import 'package:PiliPlus/utils/image_utils.dart';
 import 'package:PiliPlus/utils/ios/pip_helper.dart';
+import 'package:PiliPlus/utils/num_utils.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/path_utils.dart';
@@ -58,6 +60,7 @@ import 'package:PiliPlus/utils/video_utils.dart';
 import 'package:battery_plus/battery_plus.dart';
 import 'package:canvas_danmaku/canvas_danmaku.dart';
 import 'package:collection/collection.dart';
+import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:easy_debounce/easy_throttle.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart' show kDebugMode;
@@ -215,31 +218,35 @@ mixin TimeBatteryMixin<T extends StatefulWidget> on State<T> {
     );
   }
 
+  /// 返回随电量更新的图标和百分比。
+  Widget get _batteryLevel => Obx(
+    () {
+      final batteryInfo = _batteryInfo.value;
+      if (batteryInfo == null) {
+        return const SizedBox.shrink();
+      }
+      return Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _batteryStatusIcon(batteryInfo),
+          Text(
+            '${batteryInfo.level}%',
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 13,
+            ),
+          ),
+        ],
+      );
+    },
+  );
+
+  /// 返回常规控制栏使用的电量和时间，隐藏时返回空值。
   List<Widget>? get timeBatteryWidgets {
     if (_showCurrTime) {
       return [
         if (_showBatteryLevel) ...[
-          Obx(
-            () {
-              final batteryInfo = _batteryInfo.value;
-              if (batteryInfo == null) {
-                return const SizedBox.shrink();
-              }
-              return Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  _batteryStatusIcon(batteryInfo),
-                  Text(
-                    '${batteryInfo.level}%',
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 13,
-                    ),
-                  ),
-                ],
-              );
-            },
-          ),
+          _batteryLevel,
           const SizedBox(width: 10),
         ],
         Obx(
@@ -459,7 +466,7 @@ class HeaderControlState extends State<HeaderControl>
     );
   }
 
-  /// 设置面板
+  /// 打开视频设置面板，横屏时包含从顶部收起的辅助操作。
   void showSettingSheet() {
     showBottomSheet(
       (context, setState) {
@@ -474,6 +481,57 @@ class HeaderControlState extends State<HeaderControl>
             child: ListView(
               padding: const EdgeInsets.symmetric(vertical: 14),
               children: [
+                if (videoDetailCtr.useLandscapeControls) ...[
+                  if ((Platform.isAndroid &&
+                          PiliAndroidHelper.isPipAvailable) ||
+                      (Platform.isIOS && IOSPipHelper.isAvailable))
+                    ListTile(
+                      dense: true,
+                      leading: const Icon(
+                        Icons.picture_in_picture_outlined,
+                        size: 20,
+                      ),
+                      title: const Text('画中画', style: titleStyle),
+                      onTap: () {
+                        Get.back();
+                        plPlayerController.enterPip();
+                      },
+                    ),
+                  if (!isFileSource &&
+                      (kDebugMode || plPlayerController.enableSponsorBlock))
+                    ListTile(
+                      dense: true,
+                      leading: const Icon(
+                        CustomIcons.shield_play_arrow,
+                        size: 20,
+                      ),
+                      title: const Text('提交片段', style: titleStyle),
+                      onTap: () {
+                        Get.back();
+                        videoDetailCtr.onBlock(this.context);
+                      },
+                    ),
+                  if (plPlayerController.enableBlock &&
+                      videoDetailCtr.segmentProgressList.isNotEmpty)
+                    ListTile(
+                      dense: true,
+                      leading: const Icon(MdiIcons.advertisements, size: 20),
+                      title: const Text('片段信息', style: titleStyle),
+                      onTap: () {
+                        Get.back();
+                        videoDetailCtr.showSBDetail();
+                      },
+                    ),
+                  ListTile(
+                    dense: true,
+                    leading: const Icon(Icons.home_outlined, size: 20),
+                    title: const Text('返回主页', style: titleStyle),
+                    onTap: () {
+                      Get.back();
+                      plPlayerController.onCloseAll();
+                    },
+                  ),
+                ],
                 ListTile(
                   dense: true,
                   onTap: () {
@@ -1812,9 +1870,170 @@ class HeaderControlState extends State<HeaderControl>
   static const btnHeight = 34.0;
   static const btnStyle = ButtonStyle(padding: WidgetStatePropertyAll(.zero));
 
+  /// 返回全屏互动按钮组，[landscape] 控制移动横屏下的尺寸与操作顺序。
+  Widget _buildActions({required bool landscape}) {
+    final width = landscape ? 52.0 : btnWidth;
+    final height = landscape ? 44.0 : btnHeight;
+    return Row(
+      mainAxisAlignment: .end,
+      crossAxisAlignment: .start,
+      children: [
+        SizedBox(
+          width: width,
+          height: height,
+          child: Stack(
+            fit: StackFit.expand,
+            clipBehavior: Clip.none,
+            children: [
+              Obx(
+                () => ActionItem(
+                  expand: false,
+                  icon: Icon(
+                    FontAwesomeIcons.thumbsUp,
+                    size: landscape ? 21 : 18,
+                    color: Colors.white,
+                  ),
+                  selectIcon: const Icon(FontAwesomeIcons.solidThumbsUp),
+                  selectStatus: introController.hasLike.value,
+                  semanticsLabel: '点赞',
+                  animation: introController.tripleAnimation,
+                  onStartTriple: () {
+                    plPlayerController.tripling = true;
+                    introController.onStartTriple();
+                  },
+                  onCancelTriple: ([bool isTapUp = false]) {
+                    plPlayerController
+                      ..tripling = false
+                      ..hideTaskControls();
+                    introController.onCancelTriple(isTapUp);
+                  },
+                ),
+              ),
+              if (landscape && videoDetailCtr.isUgc)
+                Positioned(
+                  top: 0,
+                  left: width / 2 + 7,
+                  child: IgnorePointer(
+                    child: Obx(() {
+                      final liked = introController.hasLike.value;
+                      final count =
+                          introController.videoDetail.value.stat?.like;
+                      if (count == null || count <= 0) {
+                        return const SizedBox.shrink();
+                      }
+                      return Text(
+                        NumUtils.numFormat(count),
+                        style: TextStyle(
+                          fontSize: 10,
+                          color: liked ? const Color(0xFFFF6699) : Colors.white,
+                        ),
+                      );
+                    }),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        if (introController case final UgcIntroController ugc when landscape)
+          SizedBox(
+            width: width,
+            height: height,
+            child: Obx(
+              () => ActionItem(
+                expand: false,
+                icon: const Icon(
+                  FontAwesomeIcons.thumbsDown,
+                  size: 21,
+                  color: Colors.white,
+                ),
+                selectIcon: const Icon(FontAwesomeIcons.solidThumbsDown),
+                selectStatus: ugc.hasDislike.value,
+                semanticsLabel: '点踩',
+                onTap: () => ugc.handleAction(ugc.actionDislikeVideo),
+              ),
+            ),
+          ),
+        SizedBox(
+          width: width,
+          height: height,
+          child: Obx(
+            () => ActionItem(
+              expand: false,
+              animation: introController.tripleAnimation,
+              icon: Icon(
+                landscape ? Icons.monetization_on_outlined : FontAwesomeIcons.b,
+                size: landscape ? 21 : 18,
+                color: Colors.white,
+              ),
+              selectIcon: Icon(
+                landscape ? Icons.monetization_on : FontAwesomeIcons.b,
+              ),
+              onTap: introController.actionCoinVideo,
+              selectStatus: introController.hasCoin,
+              semanticsLabel: '投币',
+            ),
+          ),
+        ),
+        SizedBox(
+          width: width,
+          height: height,
+          child: Obx(
+            () => ActionItem(
+              expand: false,
+              animation: introController.tripleAnimation,
+              icon: Icon(
+                FontAwesomeIcons.star,
+                size: landscape ? 21 : 18,
+                color: Colors.white,
+              ),
+              selectIcon: const Icon(FontAwesomeIcons.solidStar),
+              onTap: () => introController.showFavBottomSheet(context),
+              onLongPress: () => introController.showFavBottomSheet(
+                context,
+                isLongPress: true,
+              ),
+              selectStatus: introController.hasFav.value,
+              semanticsLabel: '收藏',
+            ),
+          ),
+        ),
+        if (!landscape)
+          SizedBox(
+            width: width,
+            height: height,
+            child: ActionItem(
+              expand: false,
+              icon: const Icon(CustomIcons.download, color: Colors.white),
+              onTap: () => videoDetailCtr.onDownload(context),
+              text: '缓存',
+              semanticsLabel: '缓存',
+            ),
+          ),
+        SizedBox(
+          width: width,
+          height: height,
+          child: ActionItem(
+            expand: false,
+            icon: Icon(
+              landscape
+                  ? FontAwesomeIcons.share
+                  : FontAwesomeIcons.shareFromSquare,
+              size: landscape ? 21 : 18,
+              color: Colors.white,
+            ),
+            onTap: () => introController.actionShareVideo(context),
+            semanticsLabel: '分享',
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// 根据 [context] 和当前播放模式返回标题、状态及互动操作。
   @override
   Widget build(BuildContext context) {
     final isFullScreen = this.isFullScreen;
+    final landscape = videoDetailCtr.useLandscapeControls;
     final isFSOrPip = isFullScreen || plPlayerController.isDesktopPip;
     final showFSActionItem =
         !isFileSource && plPlayerController.showFSActionItem && isFSOrPip;
@@ -1853,7 +2072,10 @@ class HeaderControlState extends State<HeaderControl>
                   spacing: 30,
                   velocity: 30,
                   strutStyle: const StrutStyle(fontSize: 16, leading: 0),
-                  style: const TextStyle(color: Colors.white, fontSize: 16),
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: landscape ? 17 : 16,
+                  ),
                   provider: effectiveProvider,
                 );
               },
@@ -1873,17 +2095,176 @@ class HeaderControlState extends State<HeaderControl>
                         videoDetailCtr.dmCount.value != null)
                       '${videoDetailCtr.dmCount.value}条弹幕',
                   ];
-                  return Text(
-                    parts.join('  '),
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 11,
-                    ),
+                  return Row(
+                    mainAxisSize: .min,
+                    children: [
+                      if (landscape && introController.isShowOnlineTotal) ...[
+                        const Icon(
+                          Icons.people_outline,
+                          size: 14,
+                          color: Colors.white,
+                        ),
+                        const SizedBox(width: 4),
+                      ],
+                      Text(
+                        parts.join('  '),
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: landscape ? 12 : 11,
+                        ),
+                      ),
+                    ],
                   );
                 }),
               ),
             ),
         ],
+      );
+    }
+
+    if (landscape) {
+      final showStats =
+          introController.isShowOnlineTotal || introController.isShowDmCount;
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(14, 4, 14, 12),
+        child: Column(
+          mainAxisSize: .min,
+          crossAxisAlignment: .start,
+          children: [
+            SizedBox(
+              height: 20,
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  Obx(
+                    () => Text(
+                      now.value,
+                      style: const TextStyle(color: Colors.white, fontSize: 14),
+                    ),
+                  ),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: Row(
+                      mainAxisSize: .min,
+                      spacing: 8,
+                      children: [
+                        StreamBuilder(
+                          stream: Connectivity().onConnectivityChanged,
+                          builder: (context, snapshot) {
+                            if (snapshot.data?.contains(
+                                  ConnectivityResult.wifi,
+                                ) !=
+                                true) {
+                              return const SizedBox.shrink();
+                            }
+                            return const Icon(
+                              Icons.wifi,
+                              color: Colors.white,
+                              size: 16,
+                            );
+                          },
+                        ),
+                        if (_showBatteryLevel) _batteryLevel,
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            LayoutBuilder(
+              builder: (context, constraints) {
+                return Row(
+                  children: [
+                    IconButton(
+                      tooltip: '返回',
+                      style: btnStyle,
+                      icon: const Icon(
+                        Icons.arrow_back_ios_new_rounded,
+                        size: 23,
+                        color: Colors.white,
+                      ),
+                      onPressed: () => plPlayerController
+                          .onPopInvokedWithResult(false, null),
+                    ),
+                    Expanded(child: title ?? const SizedBox.shrink()),
+                    ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxWidth: constraints.maxWidth * .58,
+                      ),
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Row(
+                          mainAxisSize: .min,
+                          children: [
+                            if (!isFileSource && videoDetailCtr.isUgc)
+                              Obx(
+                                () => IconButton(
+                                  tooltip: '一起看',
+                                  onPressed: showWatchTogetherSheet,
+                                  icon: Icon(
+                                    WatchTogetherService.to.inRoom
+                                        ? Icons.groups
+                                        : Icons.groups_outlined,
+                                    color: Colors.white,
+                                    size: 24,
+                                  ),
+                                ),
+                              ),
+                            if (showFSActionItem)
+                              _buildActions(landscape: true),
+                            IconButton(
+                              tooltip: '更多设置',
+                              onPressed: showSettingSheet,
+                              icon: const Icon(
+                                Icons.more_vert,
+                                size: 26,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                );
+              },
+            ),
+            if (showStats) const SizedBox(height: 16),
+            if (introController case final UgcIntroController ugc
+                when showFSActionItem &&
+                    MediaQuery.sizeOf(context).height >= 300)
+              Obx(() {
+                final detail = ugc.videoDetail.value;
+                final owner = detail.owner;
+                if (owner == null ||
+                    owner.mid == null ||
+                    owner.mid == Accounts.main.mid ||
+                    detail.staff?.isNotEmpty == true ||
+                    (ugc.followStatus.value.attribute ?? 0) != 0) {
+                  return const SizedBox.shrink();
+                }
+                return Padding(
+                  padding: const EdgeInsets.only(left: 10, top: 6),
+                  child: TextButton.icon(
+                    style: TextButton.styleFrom(
+                      foregroundColor: Colors.white,
+                      backgroundColor: Colors.black38,
+                      padding: const EdgeInsets.fromLTRB(4, 4, 14, 4),
+                      tapTargetSize: .shrinkWrap,
+                    ),
+                    onPressed: () => ugc.actionRelationMod(context),
+                    icon: NetworkImgLayer(
+                      src: owner.face,
+                      type: .avatar,
+                      width: 28,
+                      height: 28,
+                    ),
+                    label: const Text('＋ 关注', style: TextStyle(fontSize: 14)),
+                  ),
+                );
+              }),
+          ],
+        ),
       );
     }
 
@@ -2072,16 +2453,7 @@ class HeaderControlState extends State<HeaderControl>
                         return IconButton(
                           tooltip: "${enableShowDanmaku ? '关闭' : '开启'}弹幕",
                           style: btnStyle,
-                          onPressed: () {
-                            final newVal = !enableShowDanmaku;
-                            plPlayerController.enableShowDanmaku.value = newVal;
-                            if (!plPlayerController.tempPlayerConf) {
-                              setting.put(
-                                SettingBoxKey.enableShowDanmaku,
-                                newVal,
-                              );
-                            }
-                          },
+                          onPressed: plPlayerController.toggleVideoDanmaku,
                           icon: enableShowDanmaku
                               ? const Icon(
                                   size: 20,
@@ -2153,106 +2525,10 @@ class HeaderControlState extends State<HeaderControl>
             ),
             title: title,
           ),
-          if (showFSActionItem)
-            Row(
-              mainAxisAlignment: .end,
-              crossAxisAlignment: .start,
-              children: [
-                SizedBox(
-                  width: btnWidth,
-                  height: btnHeight,
-                  child: Obx(
-                    () => ActionItem(
-                      expand: false,
-                      icon: const Icon(
-                        FontAwesomeIcons.thumbsUp,
-                        color: Colors.white,
-                      ),
-                      selectIcon: const Icon(FontAwesomeIcons.solidThumbsUp),
-                      selectStatus: introController.hasLike.value,
-                      semanticsLabel: '点赞',
-                      animation: introController.tripleAnimation,
-                      onStartTriple: () {
-                        plPlayerController.tripling = true;
-                        introController.onStartTriple();
-                      },
-                      onCancelTriple: ([bool isTapUp = false]) {
-                        plPlayerController
-                          ..tripling = false
-                          ..hideTaskControls();
-                        introController.onCancelTriple(isTapUp);
-                      },
-                    ),
-                  ),
-                ),
-                SizedBox(
-                  width: btnWidth,
-                  height: btnHeight,
-                  child: Obx(
-                    () => ActionItem(
-                      expand: false,
-                      animation: introController.tripleAnimation,
-                      icon: const Icon(
-                        FontAwesomeIcons.b,
-                        color: Colors.white,
-                      ),
-                      selectIcon: const Icon(FontAwesomeIcons.b),
-                      onTap: introController.actionCoinVideo,
-                      selectStatus: introController.hasCoin,
-                      semanticsLabel: '投币',
-                    ),
-                  ),
-                ),
-                SizedBox(
-                  width: btnWidth,
-                  height: btnHeight,
-                  child: Obx(
-                    () => ActionItem(
-                      expand: false,
-                      animation: introController.tripleAnimation,
-                      icon: const Icon(
-                        FontAwesomeIcons.star,
-                        color: Colors.white,
-                      ),
-                      selectIcon: const Icon(FontAwesomeIcons.solidStar),
-                      onTap: () => introController.showFavBottomSheet(context),
-                      onLongPress: () => introController.showFavBottomSheet(
-                        context,
-                        isLongPress: true,
-                      ),
-                      selectStatus: introController.hasFav.value,
-                      semanticsLabel: '收藏',
-                    ),
-                  ),
-                ),
-                SizedBox(
-                  width: btnWidth,
-                  height: btnHeight,
-                  child: ActionItem(
-                    expand: false,
-                    icon: const Icon(CustomIcons.download, color: Colors.white),
-                    onTap: () => videoDetailCtr.onDownload(context),
-                    text: '缓存',
-                    semanticsLabel: '缓存',
-                  ),
-                ),
-                SizedBox(
-                  width: btnWidth,
-                  height: btnHeight,
-                  child: ActionItem(
-                    expand: false,
-                    icon: const Icon(
-                      FontAwesomeIcons.shareFromSquare,
-                      color: Colors.white,
-                    ),
-                    onTap: () => introController.actionShareVideo(context),
-                    semanticsLabel: '分享',
-                  ),
-                ),
-              ],
-            ),
+          if (showFSActionItem) _buildActions(landscape: false),
           // 计入人数行的高度，收起顶部控制栏时避免溢出内容残留。
-          if (introController.isShowOnlineTotal || introController.isShowDmCount)
+          if (introController.isShowOnlineTotal ||
+              introController.isShowDmCount)
             const Visibility(
               visible: false,
               maintainAnimation: true,

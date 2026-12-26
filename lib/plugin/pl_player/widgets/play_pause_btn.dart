@@ -6,10 +6,13 @@ import 'package:media_kit/media_kit.dart';
 
 class PlayOrPauseButton extends StatefulWidget {
   final PlPlayerController plPlayerController;
+  final bool large;
 
+  /// 创建由 [plPlayerController] 控制的播放按钮，[large] 启用横屏尺寸。
   const PlayOrPauseButton({
     super.key,
     required this.plPlayerController,
+    this.large = false,
   });
 
   @override
@@ -47,11 +50,12 @@ class PlayOrPauseButtonState extends State<PlayOrPauseButton>
     super.dispose();
   }
 
+  /// 根据 [context] 构建并返回与实际播放状态同步的播放按钮。
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      width: 42,
-      height: 34,
+      width: widget.large ? 48 : 42,
+      height: widget.large ? 44 : 34,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: widget.plPlayerController.onDoubleTapCenter,
@@ -61,7 +65,7 @@ class PlayOrPauseButtonState extends State<PlayOrPauseButton>
             progress: controller,
             icon: AnimatedIcons.play_pause,
             color: Colors.white,
-            size: 20,
+            size: widget.large ? 30 : 20,
           ),
         ),
       ),

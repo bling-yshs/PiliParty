@@ -2268,8 +2268,12 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
     );
   }
 
+  /// 根据 [width] 和 [height] 返回播放器及避开底部控制栏的互动浮层。
   Widget videoPlayer({required double width, required double height}) {
     final isFullScreen = this.isFullScreen;
+    final double bottomInset = videoDetailController.useLandscapeControls
+        ? VideoDetailController.landscapeControlsHeight.toDouble()
+        : 75;
     // 点/悬停视频区 → 归还键盘焦点给播放器（方向键恢复音量控制）
     return MouseRegion(
       onEnter: (_) => playerFocusNode.requestFocus(),
@@ -2317,7 +2321,7 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
             videoDetailController.continuePlayingPart)
           Positioned(
             left: 16,
-            bottom: isFullScreen ? max(75, maxHeight * 0.25) : 75,
+            bottom: isFullScreen ? max(bottomInset, maxHeight * 0.25) : bottomInset,
             width: MediaQuery.textScalerOf(context).scale(120),
             child: AnimatedList(
               padding: EdgeInsets.zero,
@@ -2376,7 +2380,7 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
                       left: 16,
                       right: 16,
                       bottom: plPlayerController?.showControls.value == true
-                          ? 75
+                          ? bottomInset
                           : 16,
                     ),
                     child: Wrap(

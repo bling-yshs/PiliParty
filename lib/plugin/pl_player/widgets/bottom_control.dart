@@ -10,24 +10,27 @@ import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 
 class BottomControl extends StatelessWidget {
+  /// 创建由 [animCtr] 驱动的底栏，用 [controller] 和 [videoDetailController]
+  /// 同步进度与分段，在 [controls] 上方显示可选的 [progressHeader]。
+  /// [isPipMode] 为真时隐藏分段和高能曲线。
   const BottomControl({
     super.key,
-    required this.maxWidth,
-    required this.isFullScreen,
+    this.progressHeader,
     required this.animCtr,
     required this.controller,
-    required this.buildBottomControl,
+    required this.controls,
     required this.videoDetailController,
     this.isPipMode = false,
   });
 
-  final double maxWidth;
-  final bool isFullScreen;
+  final Widget? progressHeader;
   final AnimationController animCtr;
   final PlPlayerController controller;
-  final ValueGetter<Widget> buildBottomControl;
+  final Widget controls;
   final VideoDetailController videoDetailController;
   final bool isPipMode;
+
+  static const landscapeProgressColor = Color(0xFFFF6699);
 
   void onDragStart(ThumbDragDetails duration) {
     feedBack();
@@ -61,21 +64,32 @@ class BottomControl extends StatelessWidget {
     controller.onDesktopProgressHoverUpdate(details.timeStamp);
   }
 
+  /// 根据 [context] 的主题和横屏信息行返回进度条与播放控件。
   @override
   Widget build(BuildContext context) {
+    final landscape = progressHeader != null;
     final colorScheme = ColorScheme.of(context);
     final isDesktop = PlatformUtils.isDesktop;
-    final primary = colorScheme.isLight
+    final primary = landscape
+        ? landscapeProgressColor
+        : colorScheme.isLight
         ? colorScheme.inversePrimary
         : colorScheme.primary;
     final thumbGlowColor = primary.withAlpha(80);
     final bufferedBarColor = primary.withValues(alpha: 0.4);
 
     return Padding(
-      padding: const .symmetric(horizontal: 10, vertical: 12),
+      padding: landscape
+          ? const EdgeInsets.fromLTRB(16, 8, 16, 6)
+          : const .symmetric(horizontal: 10, vertical: 12),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
+          if (progressHeader case final header?)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              child: header,
+            ),
           Padding(
             padding: const EdgeInsets.fromLTRB(10, 0, 10, 7),
             child: Obx(
@@ -141,7 +155,7 @@ class BottomControl extends StatelessWidget {
                               : 0.0,
                         ),
                       ),
-                      if (!isPipMode &&
+                    if (!isPipMode &&
                         controller.showViewPoints &&
                         videoDetailController.viewPointList.isNotEmpty &&
                         videoDetailController.showVP.value)
@@ -152,8 +166,7 @@ class BottomControl extends StatelessWidget {
                           bottom: desktopProgressBarTopInset,
                           child: ViewPointSegmentProgressBar(
                             segments: videoDetailController.viewPointList,
-                            onSeek: (position) =>
-                                controller.seekTo(position),
+                            onSeek: controller.seekTo,
                           ),
                         )
                       else
@@ -197,7 +210,7 @@ class BottomControl extends StatelessWidget {
               ),
             ),
           ),
-          buildBottomControl(),
+          controls,
         ],
       ),
     );

@@ -30,6 +30,7 @@ import 'package:get/get.dart';
 import 'package:material_design_icons_flutter/material_design_icons_flutter.dart';
 import 'package:material_ui/material_ui.dart';
 
+/// 返回各平台的播放设置及其默认值。
 List<SettingsModel> get playSettings => [
   NormalModel(
     onTap: (context, setState) => Get.toNamed('/playSpeedSet'),
@@ -98,12 +99,12 @@ List<SettingsModel> get playSettings => [
     setKey: SettingBoxKey.lockFsRotation,
     defaultVal: false,
   ),
-  const SwitchModel(
+  SwitchModel(
     title: '锁定按钮显示在右侧',
-    subtitle: '开启后锁定按钮移至右侧，与截图按钮一同垂直居中排列',
-    leading: Icon(Icons.keyboard_double_arrow_right),
+    subtitle: '默认在手机横屏全屏播放视频时显示在右侧，可手动指定位置',
+    leading: const Icon(Icons.keyboard_double_arrow_right),
     setKey: SettingBoxKey.showFsLockBtnRight,
-    defaultVal: false,
+    defaultVal: PlatformUtils.isMobile,
   ),
   const SwitchModel(
     title: '全屏显示截图按钮',
