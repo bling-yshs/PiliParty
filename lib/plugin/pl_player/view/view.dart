@@ -907,6 +907,7 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
           menuItemStateLayerColor: Colors.white,
           itemBuilder: (context) {
             return plPlayerController.speedList
+                .sorted((a, b) => b.compareTo(a))
                 .map(
                   (double speed) => PopupMenuItem<double>(
                     height: 35,
