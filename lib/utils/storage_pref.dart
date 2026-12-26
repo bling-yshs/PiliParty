@@ -1352,6 +1352,10 @@ abstract final class Pref {
     defaultValue: PlatformUtils.isMobile ? 1.0 : 1.4,
   );
 
+  /// 返回弹幕是否保持原有显示时长，默认开启。
+  static bool get danmakuIgnorePlaybackSpeed =>
+      _setting.get(SettingBoxKey.danmakuIgnorePlaybackSpeed, defaultValue: true);
+
   static double get danmakuDuration =>
       _setting.get(SettingBoxKey.danmakuDuration, defaultValue: 7.0);
 

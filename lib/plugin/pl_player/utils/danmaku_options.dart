@@ -14,6 +14,7 @@ abstract final class DanmakuOptions {
   static double danmakuFontScale = Pref.danmakuFontScale;
   static int danmakuFontWeight = Pref.danmakuFontWeight;
   static double danmakuShowArea = Pref.danmakuShowArea;
+  static bool ignorePlaybackSpeed = Pref.danmakuIgnorePlaybackSpeed;
   static double danmakuDuration = Pref.danmakuDuration;
   static double danmakuStaticDuration = Pref.danmakuStaticDuration;
   static double danmakuStrokeWidth = Pref.danmakuStrokeWidth;
@@ -24,10 +25,12 @@ abstract final class DanmakuOptions {
 
   static bool get sameFontScale => danmakuFontScale == danmakuFontScaleFS;
 
+  /// 根据 [notFullscreen] 选择字号，返回按弹幕跟随设置和视频倍速 [speed] 计算的绘制选项。
   static DanmakuOption get({
     required bool notFullscreen,
     double speed = 1.0,
   }) {
+    final rate = ignorePlaybackSpeed ? 1.0 : speed;
     String? fontFamily;
     if (!Pref.enableCustomDanmakuFont || Pref.danmakuFontSyncMode == DanmakuFontSyncMode.system) {
       fontFamily = null;
@@ -41,8 +44,8 @@ abstract final class DanmakuOptions {
       fontSize: 15 * (notFullscreen ? danmakuFontScale : danmakuFontScaleFS),
       fontWeight: danmakuFontWeight,
       area: danmakuShowArea,
-      duration: danmakuDuration / speed,
-      staticDuration: danmakuStaticDuration / speed,
+      duration: danmakuDuration / rate,
+      staticDuration: danmakuStaticDuration / rate,
       hideBottom: blockTypes.contains(4),
       hideScroll: blockTypes.contains(2),
       hideTop: blockTypes.contains(5),
@@ -57,12 +60,14 @@ abstract final class DanmakuOptions {
     );
   }
 
+  /// 保存弹幕选项和透明度 [danmakuOpacity]，返回写入任务，无变化时返回空值。
   static Future<void>? save(double danmakuOpacity) {
     return GStorage.setting.putAllNE({
       SettingBoxKey.danmakuBlockType: blockTypes.toList(),
       SettingBoxKey.danmakuShowArea: danmakuShowArea,
       SettingBoxKey.danmakuFontScale: danmakuFontScale,
       SettingBoxKey.danmakuFontScaleFS: danmakuFontScaleFS,
+      SettingBoxKey.danmakuIgnorePlaybackSpeed: ignorePlaybackSpeed,
       SettingBoxKey.danmakuDuration: danmakuDuration,
       SettingBoxKey.danmakuStaticDuration: danmakuStaticDuration,
       SettingBoxKey.danmakuStrokeWidth: danmakuStrokeWidth,

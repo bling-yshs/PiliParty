@@ -1579,7 +1579,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     }
   }
 
-  /// 设置倍速
+  /// 将视频倍速设为 [speed]，按设置更新弹幕时长，返回倍速切换任务。
   Future<void> setPlaybackSpeed(double speed) async {
     lastPlaybackSpeed = playbackSpeed;
 
@@ -1589,7 +1589,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     if (!isLive) _playbackSpeed.value = speed;
     _updatePlaybackState();
     onWatchTogetherEvent?.call();
-    if (danmakuController != null) {
+    if (danmakuController != null && !DanmakuOptions.ignorePlaybackSpeed) {
       try {
         danmakuController?.updateOption(
           danmakuController!.option.copyWith(

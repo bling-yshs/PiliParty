@@ -299,6 +299,7 @@ abstract final class SettingBoxKey {
       danmakuOpacity = 'danmakuOpacity',
       danmakuFontScale = 'danmakuFontScale',
       danmakuFontScaleFS = 'danmakuFontScaleFS',
+      danmakuIgnorePlaybackSpeed = 'danmakuIgnorePlaybackSpeed',
       danmakuDuration = 'danmakuDuration',
       danmakuStaticDuration = 'danmakuStaticDuration',
       danmakuMassiveMode = 'danmakuMassiveMode',

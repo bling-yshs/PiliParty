@@ -50,8 +50,11 @@ mixin HeaderMixin<T extends StatefulWidget> on State<T> {
     );
   }
 
-  /// 弹幕功能
-  void showSetDanmaku({bool isLive = false, DanmakuMaskController? maskController}) {
+  /// 打开弹幕设置，根据 [isLive] 显示视频专属选项，通过 [maskController] 控制智能防挡。
+  void showSetDanmaku({
+    bool isLive = false,
+    DanmakuMaskController? maskController,
+  }) {
     // 屏蔽类型
     const blockTypesList = [
       (value: 2, label: '滚动'),
@@ -69,10 +72,11 @@ mixin HeaderMixin<T extends StatefulWidget> on State<T> {
       (context, setState) {
         final theme = Theme.of(context);
 
+        /// 将当前面板的设置立即应用到弹幕画面。
         void setOptions() => danmakuController?.updateOption(
           DanmakuOptions.get(
             notFullscreen: !isFullScreen,
-            speed: plPlayerController.playbackSpeed,
+            speed: isLive ? 1.0 : plPlayerController.playbackSpeed,
           ),
         );
 
@@ -410,6 +414,18 @@ mixin HeaderMixin<T extends StatefulWidget> on State<T> {
                         onChanged: updateFontSizeFS,
                       ),
                     ),
+                    if (!isLive)
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('弹幕速度不跟随视频倍速'),
+                        value: DanmakuOptions.ignorePlaybackSpeed,
+                        onChanged: (value) {
+                          setState(() {
+                            DanmakuOptions.ignorePlaybackSpeed = value;
+                          });
+                          setOptions();
+                        },
+                      ),
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
